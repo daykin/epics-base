@@ -12,6 +12,8 @@ include $(TOP)/configure/CONFIG
 
 # allow tests to peek at private headers
 USR_CPPFLAGS += -I$(TOP)/modules/libcom/src
+USR_CPPFLAGS += -I$(TOP)/modules/libcom/test/fmt/include
+VPATH += $(TOP)/modules/libcom/test/fmt/src
 
 PROD_LIBS += Com
 PROD_SYS_LIBS_WIN32 += ws2_32 advapi32 user32
@@ -263,6 +265,14 @@ TESTPROD_HOST += afterIocRunningTest
 afterIocRunningTest_SRCS += afterIocRunningTest.cpp
 TESTS += afterIocRunningTest
 testHarness_SRCS += afterIocRunningTest.cpp
+
+TESTPROD_HOST += cvtFastExhaustiveIntTest
+cvtFastExhaustiveIntTest_SRCS += cvtFastExhaustiveIntTest.cpp
+cvtFastExhaustiveIntTest_SRCS += fmt-c.cc
+cvtFastExhaustiveIntTest_SRCS += format.cc
+
+testHarness_SRCS += cvtFastExhaustiveIntTest.cpp
+TESTS += cvtFastExhaustiveIntTest
 
 TESTPROD_HOST += testexecname
 testexecname_SRCS += testexecname.c

@@ -13,6 +13,7 @@ include $(TOP)/configure/CONFIG
 
 # Uncomment this to remove the (benign) valgrind helper stubs
 #USR_CFLAGS += -DNVALGRIND
+USR_CFLAGS += -Werror
 
 INC += valgrind/valgrind.h
 
