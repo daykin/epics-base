@@ -30,31 +30,35 @@
 static epicsInt32 frac_multiplier[] =
     {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000};
 
-int cvtFloatToString(float flt_value, char *pdest,
-    epicsUInt16 precision)
+
+
+static int cvtFloatToStringN(float flt_value, char *pdest,
+    epicsUInt16 precision, size_t dsize)
 {
     int got_one, i;
     epicsInt32  whole, iplace, number, fraction, fplace;
     float       ftemp;
     char        *startAddr;
+    char        scratch[CVT_FLOAT_STRING_MAX];
+    char        *pos = scratch;
 
     /* can this routine handle this conversion */
     if (isnan(flt_value) || precision > 8 ||
         flt_value > 10000000.0 || flt_value < -10000000.0) {
         if (precision > 8 || flt_value >= 1e8 || flt_value <= -1e8) {
             if (precision > 12) precision = 12; /* FIXME */
-            sprintf(pdest, "%*.*e", precision+6, precision, (double) flt_value);
+            snprintf(pdest, dsize, "%*.*e", precision+6, precision, (double) flt_value);
         } else {
             if (precision > 3) precision = 3; /* FIXME */
-            sprintf(pdest, "%.*f", precision, (double) flt_value);
+            snprintf(pdest, dsize, "%.*f", precision, (double) flt_value);
         }
-        return((int)strlen(pdest));
+        return((int)strnlen(pdest, dsize));
     }
-    startAddr = pdest;
+    startAddr = scratch;
 
     /* determine the sign */
     if (flt_value < 0){
-        *pdest++ = '-';
+        *pos++ = '-';
         flt_value = -flt_value;
     };
 
@@ -80,33 +84,132 @@ int cvtFloatToString(float flt_value, char *pdest,
             got_one = 1;
             number = whole / iplace;
             whole = whole - (number * iplace);
-            *pdest = number + '0';
-            pdest++;
+            *pos = number + '0';
+            pos++;
         }else if (got_one){
-            *pdest = '0';
-            pdest++;
+            *pos = '0';
+            pos++;
         }
     }
     if (!got_one){
-        *pdest = '0';
-        pdest++;
+        *pos = '0';
+        pos++;
     }
 
     /* fraction */
     if (precision > 0){
     /* convert fractional portion to ASCII */
-        *pdest = '.';
-        pdest++;
+        *pos = '.';
+        pos++;
         for (fplace /= 10, i = precision; i > 0; fplace /= 10,i--){
             number = fraction / fplace;
             fraction -= number * fplace;
-            *pdest = number + '0';
-            pdest++;
+            *pos = number + '0';
+            pos++;
         }
     }
-    *pdest = 0;
+    *pos = 0;
+    if((size_t)(pos - startAddr) >= dsize){
+        errlogPrintf("cvtFloatToString: destination buffer too small, truncating output\n");
+        pos = startAddr + dsize - 1;
+        *pos = 0;
+    }
 
-    return((int)(pdest - startAddr));
+    strncpy(pdest, startAddr, dsize);
+    return((int)(pos - startAddr));
+}
+
+int cvtFloatToString(float flt_value, char *pdest, epicsUInt16 precision){
+    return cvtFloatToStringN(flt_value, pdest, precision, CVT_FLOAT_STRING_MAX);
+}
+
+static int cvtDoubleToStringN(
+    double flt_value,
+    char  *pdest,
+    epicsUInt16 precision,
+    size_t dsize)
+{
+    epicsUInt16 got_one,i;
+    epicsInt32  whole,iplace,number,fraction,fplace;
+    double      ftemp;
+    char        *startAddr;
+    char        scratch[CVT_DOUBLE_STRING_MAX];
+    char *pos = scratch;
+
+    /* can this routine handle this conversion */
+    if (isnan(flt_value) || precision > 8 || flt_value > 10000000.0 || flt_value < -10000000.0) {
+        if (precision > 8 || flt_value > 1e16 || flt_value < -1e16) {
+            if(precision>17) precision=17;
+            snprintf(pdest, dsize, "%*.*e",precision+7,precision,
+            flt_value);
+        } else {
+            if(precision>3) precision=3;
+            snprintf(pdest, dsize, "%.*f",precision,flt_value);
+        }
+        return((int)strlen(pdest));
+    }
+    startAddr = pos;
+
+    /* determine the sign */
+    if (flt_value < 0){
+        *pos++ = '-';
+        flt_value = -flt_value;
+    };
+
+    /* remove the whole number portion */
+    whole = (epicsInt32)flt_value;
+    ftemp = flt_value - whole;
+
+    /* multiplier to convert fractional portion to integer */
+    fplace = frac_multiplier[precision];
+    fraction = (epicsInt32)(ftemp * fplace * 10);
+    fraction = (fraction + 5) / 10;     /* round up */
+
+    /* determine rounding into the whole number portion */
+    if ((fraction / fplace) >= 1){
+        whole++;
+        fraction -= fplace;
+    }
+
+    /* whole numbers */
+    got_one = 0;
+    for (iplace = 10000000; iplace >= 1; iplace /= 10){
+        if (whole >= iplace){
+            got_one = 1;
+            number = whole / iplace;
+            whole = whole - (number * iplace);
+            *pos = number + '0';
+            pos++;
+        }else if (got_one){
+            *pos = '0';
+            pos++;
+        }
+    }
+    if (!got_one){
+        *pos = '0';
+        pos++;
+    }
+
+    /* fraction */
+    if (precision > 0){
+    /* convert fractional portion to ASCII */
+        *pos = '.';
+        pos++;
+        for (fplace /= 10, i = precision; i > 0; fplace /= 10,i--){
+            number = fraction / fplace;
+            fraction -= number * fplace;
+            *pos = number + '0';
+            pos++;
+        }
+    }
+    *pos = 0;
+    if((size_t)pos - (size_t)startAddr >= (size_t)dsize) {
+        errlogPrintf("cvtFast: destination buffer too small, truncating output\n");
+        pos = startAddr + dsize - 1;
+        *pos = 0;
+    }
+    strncpy(pdest, startAddr, dsize);
+    return((int)(pos - startAddr));
 }
 
 int cvtDoubleToString(
@@ -114,81 +217,9 @@ int cvtDoubleToString(
     char  *pdest,
     epicsUInt16 precision)
 {
-    epicsUInt16 got_one,i;
-    epicsInt32  whole,iplace,number,fraction,fplace;
-    double      ftemp;
-    char        *startAddr;
-
-    /* can this routine handle this conversion */
-    if (isnan(flt_value) || precision > 8 || flt_value > 10000000.0 || flt_value < -10000000.0) {
-        if (precision > 8 || flt_value > 1e16 || flt_value < -1e16) {
-            if(precision>17) precision=17;
-            sprintf(pdest,"%*.*e",precision+7,precision,
-            flt_value);
-        } else {
-            if(precision>3) precision=3;
-            sprintf(pdest,"%.*f",precision,flt_value);
-        }
-        return((int)strlen(pdest));
-    }
-    startAddr = pdest;
-
-    /* determine the sign */
-    if (flt_value < 0){
-        *pdest++ = '-';
-        flt_value = -flt_value;
-    };
-
-    /* remove the whole number portion */
-    whole = (epicsInt32)flt_value;
-    ftemp = flt_value - whole;
-
-    /* multiplier to convert fractional portion to integer */
-    fplace = frac_multiplier[precision];
-    fraction = (epicsInt32)(ftemp * fplace * 10);
-    fraction = (fraction + 5) / 10;     /* round up */
-
-    /* determine rounding into the whole number portion */
-    if ((fraction / fplace) >= 1){
-        whole++;
-        fraction -= fplace;
-    }
-
-    /* whole numbers */
-    got_one = 0;
-    for (iplace = 10000000; iplace >= 1; iplace /= 10){
-        if (whole >= iplace){
-            got_one = 1;
-            number = whole / iplace;
-            whole = whole - (number * iplace);
-            *pdest = number + '0';
-            pdest++;
-        }else if (got_one){
-            *pdest = '0';
-            pdest++;
-        }
-    }
-    if (!got_one){
-        *pdest = '0';
-        pdest++;
-    }
-
-    /* fraction */
-    if (precision > 0){
-    /* convert fractional portion to ASCII */
-        *pdest = '.';
-        pdest++;
-        for (fplace /= 10, i = precision; i > 0; fplace /= 10,i--){
-            number = fraction / fplace;
-            fraction -= number * fplace;
-            *pdest = number + '0';
-            pdest++;
-        }
-    }
-    *pdest = 0;
-
-    return((int)(pdest - startAddr));
+    return cvtDoubleToStringN(flt_value, pdest, precision, CVT_DOUBLE_STRING_MAX);
 }
+
 
 /*
  * These routines are provided for backwards compatibility,
